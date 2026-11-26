@@ -29,13 +29,10 @@
   var overS = document.getElementById('fs');
 
   var W=0,H=0,DPR=1;
-  var cell = 18;          // размер клетки
+  var cell = 18;
   var cols=0, rows=0;
 
-  // Змейка: массив клеток {x,y}, голова = [0]
   var snake, dir, nextDir, food, obstacles, score, alive, acc, lastT, stepMs;
-
-  // Управление пальцем
   var touchActive=false, tx=0, ty=0;
 
   function resize(){
@@ -72,7 +69,6 @@
 
   function buildObstacles(){
     obstacles = [];
-    // Несколько стен/блоков по краям и внутри
     var n = 6 + Math.floor(Math.random()*5);
     for(var i=0;i<n;i++){
       var ox = 2 + Math.floor(Math.random()*(cols-4));
@@ -88,7 +84,6 @@
 
   function reset(){
     resize();
-    // старт в центре
     var sx = Math.floor(cols/2), sy = Math.floor(rows/2);
     snake = [{x:sx,y:sy},{x:sx,y:sy+1},{x:sx,y:sy+2}];
     dir = {x:0,y:-1}; nextDir = {x:0,y:-1};
@@ -98,23 +93,21 @@
     spawnFood();
     hudS.textContent = '0';
     over.style.display = 'none';
+    touchActive = false; // сбрасываем палец
   }
 
   function step(){
-    // применить следующее направление
     dir = nextDir;
 
     var head = snake[0];
     var nx = head.x + dir.x;
     var ny = head.y + dir.y;
 
-    // стены = смерть
     if(nx<0||ny<0||nx>=cols||ny>=rows){ return die(); }
-    // препятствия = смерть
+    
     var nc = {x:nx,y:ny};
     if(isOnObstacle(nc)) return die();
 
-    // столкновение с собой (кроме хвоста, который уходит)
     var bodyLen = snake.length;
     for(var i=0;i<bodyLen-1;i++){
       if(snake[i].x===nx && snake[i].y===ny) return die();
@@ -123,7 +116,7 @@
     snake.unshift(nc);
     if(nx===food.x && ny===food.y){
       score++; hudS.textContent = score;
-      if(stepMs>70) stepMs -= 2;      // ускорение
+      if(stepMs>70) stepMs -= 2;
       spawnFood();
     } else {
       snake.pop();
@@ -136,18 +129,15 @@
     over.style.display = 'block';
   }
 
-  // --- Рисование ---
   function draw(){
     ctx.clearRect(0,0,W,H);
     ctx.fillStyle = '#111'; ctx.fillRect(0,0,W,H);
 
-    // препятствия
     ctx.fillStyle = '#4a4a55';
     for(var i=0;i<obstacles.length;i++){
       ctx.fillRect(obstacles[i].x*cell+1, obstacles[i].y*cell+1, cell-2, cell-2);
     }
 
-    // еда
     if(food){
       ctx.fillStyle = '#ff5252';
       ctx.beginPath();
@@ -155,14 +145,12 @@
       ctx.fill();
     }
 
-    // змейка
     for(var k=snake.length-1;k>=0;k--){
       var s = snake[k];
       ctx.fillStyle = (k===0) ? '#8aff8a' : '#3ecf3e';
       ctx.fillRect(s.x*cell+1, s.y*cell+1, cell-2, cell-2);
     }
 
-    // маркер пальца
     if(touchActive){
       ctx.strokeStyle = 'rgba(255,255,255,.35)';
       ctx.lineWidth = 2;
@@ -172,7 +160,6 @@
     }
   }
 
-  // --- Управление ---
   function setDirByDelta(dx,dy){
     if(Math.abs(dx)<8 && Math.abs(dy)<8) return;
     if(Math.abs(dx)>Math.abs(dy)){
@@ -184,49 +171,59 @@
     }
   }
 
-  function touchStart(e){
-    e.preventDefault();
-    if(!alive){ reset(); return; }
-    var t = e.touches[0];
+  // --- Управление ---
+  function startGame(){
+    reset();
+  }
+
+  function handleTouchStart(e){
+    // Предотвращаем зум и скролл
+    if(e.cancelable) e.preventDefault();
+    
+    // Если игра окончена - перезапускаем при любом касании экрана
+    if(!alive){ 
+      startGame(); 
+      return; 
+    }
+    
+    var t = e.touches ? e.touches[0] : e;
     touchActive = true; tx = t.clientX; ty = t.clientY;
-    // Начальное направление относительно головы
+    
+    // Задаём изначальное направление в сторону пальца относительно головы
     var hx = snake[0].x*cell+cell/2, hy = snake[0].y*cell+cell/2;
     if(Math.abs(t.clientX-hx) > 6 || Math.abs(t.clientY-hy) > 6){
       setDirByDelta(t.clientX-hx, t.clientY-hy);
     }
   }
-  function touchMove(e){
-    e.preventDefault();
+
+  function handleTouchMove(e){
+    if(e.cancelable) e.preventDefault();
     if(!alive) return;
-    var t = e.touches[0];
+    var t = e.touches ? e.touches[0] : e;
     var dx = t.clientX - tx, dy = t.clientY - ty;
     tx = t.clientX; ty = t.clientY;
     setDirByDelta(dx,dy);
   }
-  function touchEnd(e){ e.preventDefault(); touchActive=false; }
 
-  // Мышь для теста на компьютере
-  cv.addEventListener('mousedown', function(e){
-    if(!alive){ reset(); return; }
-    touchActive = true; tx = e.clientX; ty = e.clientY;
-  });
-  cv.addEventListener('mousemove', function(e){
-    if(!touchActive) return;
-    var dx = e.clientX - tx, dy = e.clientY - ty;
-    tx = e.clientX; ty = e.clientY;
-    setDirByDelta(dx,dy);
-  });
-  window.addEventListener('mouseup', function(){ touchActive=false; });
+  function handleTouchEnd(e){
+    if(e.cancelable) e.preventDefault();
+    touchActive = false;
+  }
 
-  cv.addEventListener('touchstart', touchStart, {passive:false});
-  cv.addEventListener('touchmove', touchMove, {passive:false});
-  cv.addEventListener('touchend', touchEnd, {passive:false});
-  cv.addEventListener('touchcancel', touchEnd, {passive:false});
+  // Вешаем события на весь документ, чтобы клик по надписи "Игра окончена" тоже работал
+  document.addEventListener('touchstart', handleTouchStart, {passive:false});
+  document.addEventListener('touchmove', handleTouchMove, {passive:false});
+  document.addEventListener('touchend', handleTouchEnd, {passive:false});
+  document.addEventListener('touchcancel', handleTouchEnd, {passive:false});
+
+  // Для теста на компьютере
+  document.addEventListener('mousedown', handleTouchStart);
+  document.addEventListener('mousemove', function(e){ if(touchActive) handleTouchMove(e); });
+  document.addEventListener('mouseup', handleTouchEnd);
 
   window.addEventListener('resize', function(){ resize(); });
   window.addEventListener('orientationchange', function(){ setTimeout(resize, 200); });
 
-  // --- Игровой цикл ---
   function loop(){
     var now = Date.now();
     var dt = now - lastT; lastT = now;
@@ -242,7 +239,7 @@
     requestAnimationFrame(loop);
   }
 
-  reset();
+  startGame();
   loop();
 })();
 </script>
