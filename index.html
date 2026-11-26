@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Змейка</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#111;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;}
+  #c{display:block;width:100%;height:100%;touch-action:none;}
+  #hud{position:absolute;top:8px;left:10px;color:#fff;font:16px/1.2 -apple-system,Arial,sans-serif;
+    text-shadow:0 1px 2px #000;pointer-events:none;}
+  #over{position:absolute;top:0;left:0;right:0;bottom:0;display:none;
+    color:#fff;font:20px/1.4 -apple-system,Arial,sans-serif;
+    background:rgba(0,0,0,.7);text-align:center;padding-top:40%;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud">Счёт: <span id="s">0</span></div>
+<div id="over">Игра окончена<br><span id="fs"></span><br><br>Коснись, чтобы начать снова</div>
+
+<script>
+(function(){
+  var cv = document.getElementById('c');
+  var ctx = cv.getContext('2d');
+  var hudS = document.getElementById('s');
+  var over = document.getElementById('over');
+  var overS = document.getElementById('fs');
+
+  var W=0,H=0,DPR=1;
+  var cell = 18;          // размер клетки
+  var cols=0, rows=0;
+
+  // Змейка: массив клеток {x,y}, голова = [0]
+  var snake, dir, nextDir, food, obstacles, score, alive, acc, lastT, stepMs;
+
+  // Управление пальцем
+  var touchActive=false, tx=0, ty=0;
+
+  function resize(){
+    DPR = Math.min(window.devicePixelRatio||1, 2);
+    W = window.innerWidth; H = window.innerHeight;
+    cv.width = W*DPR; cv.height = H*DPR;
+    cv.style.width = W+'px'; cv.style.height = H+'px';
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    cols = Math.floor(W/cell);
+    rows = Math.floor(H/cell);
+  }
+
+  function randCell(){
+    return {x: Math.floor(Math.random()*cols), y: Math.floor(Math.random()*rows)};
+  }
+
+  function isOnSnake(c){
+    for(var i=0;i<snake.length;i++) if(snake[i].x===c.x && snake[i].y===c.y) return true;
+    return false;
+  }
+  function isOnObstacle(c){
+    for(var i=0;i<obstacles.length;i++) if(obstacles[i].x===c.x && obstacles[i].y===c.y) return true;
+    return false;
+  }
+
+  function freeCell(){
+    var c, guard=0;
+    do{ c=randCell(); guard++; }
+    while((isOnSnake(c)||isOnObstacle(c)) && guard<500);
+    return c;
+  }
+
+  function spawnFood(){ food = freeCell(); }
+
+  function buildObstacles(){
+    obstacles = [];
+    // Несколько стен/блоков по краям и внутри
+    var n = 6 + Math.floor(Math.random()*5);
+    for(var i=0;i<n;i++){
+      var ox = 2 + Math.floor(Math.random()*(cols-4));
+      var oy = 2 + Math.floor(Math.random()*(rows-4));
+      var len = 2 + Math.floor(Math.random()*4);
+      var horiz = Math.random()<0.5;
+      for(var j=0;j<len;j++){
+        var c = {x: ox + (horiz?j:0), y: oy + (horiz?0:j)};
+        if(c.x<cols && c.y<rows && !(c.x===0&&c.y===0)) obstacles.push(c);
+      }
+    }
+  }
+
+  function reset(){
+    resize();
+    // старт в центре
+    var sx = Math.floor(cols/2), sy = Math.floor(rows/2);
+    snake = [{x:sx,y:sy},{x:sx,y:sy+1},{x:sx,y:sy+2}];
+    dir = {x:0,y:-1}; nextDir = {x:0,y:-1};
+    score = 0; alive = true; acc = 0; lastT = Date.now();
+    stepMs = 140;
+    buildObstacles();
+    spawnFood();
+    hudS.textContent = '0';
+    over.style.display = 'none';
+  }
+
+  function step(){
+    // применить следующее направление
+    dir = nextDir;
+
+    var head = snake[0];
+    var nx = head.x + dir.x;
+    var ny = head.y + dir.y;
+
+    // стены = смерть
+    if(nx<0||ny<0||nx>=cols||ny>=rows){ return die(); }
+    // препятствия = смерть
+    var nc = {x:nx,y:ny};
+    if(isOnObstacle(nc)) return die();
+
+    // столкновение с собой (кроме хвоста, который уходит)
+    var bodyLen = snake.length;
+    for(var i=0;i<bodyLen-1;i++){
+      if(snake[i].x===nx && snake[i].y===ny) return die();
+    }
+
+    snake.unshift(nc);
+    if(nx===food.x && ny===food.y){
+      score++; hudS.textContent = score;
+      if(stepMs>70) stepMs -= 2;      // ускорение
+      spawnFood();
+    } else {
+      snake.pop();
+    }
+  }
+
+  function die(){
+    alive = false;
+    overS.textContent = 'Счёт: ' + score;
+    over.style.display = 'block';
+  }
+
+  // --- Рисование ---
+  function draw(){
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle = '#111'; ctx.fillRect(0,0,W,H);
+
+    // препятствия
+    ctx.fillStyle = '#4a4a55';
+    for(var i=0;i<obstacles.length;i++){
+      ctx.fillRect(obstacles[i].x*cell+1, obstacles[i].y*cell+1, cell-2, cell-2);
+    }
+
+    // еда
+    if(food){
+      ctx.fillStyle = '#ff5252';
+      ctx.beginPath();
+      ctx.arc(food.x*cell+cell/2, food.y*cell+cell/2, cell*0.4, 0, Math.PI*2);
+      ctx.fill();
+    }
+
+    // змейка
+    for(var k=snake.length-1;k>=0;k--){
+      var s = snake[k];
+      ctx.fillStyle = (k===0) ? '#8aff8a' : '#3ecf3e';
+      ctx.fillRect(s.x*cell+1, s.y*cell+1, cell-2, cell-2);
+    }
+
+    // маркер пальца
+    if(touchActive){
+      ctx.strokeStyle = 'rgba(255,255,255,.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(tx,ty,22,0,Math.PI*2);
+      ctx.stroke();
+    }
+  }
+
+  // --- Управление ---
+  function setDirByDelta(dx,dy){
+    if(Math.abs(dx)<8 && Math.abs(dy)<8) return;
+    if(Math.abs(dx)>Math.abs(dy)){
+      if(dx>0 && dir.x!==-1){ nextDir={x:1,y:0}; }
+      else if(dx<0 && dir.x!==1){ nextDir={x:-1,y:0}; }
+    } else {
+      if(dy>0 && dir.y!==-1){ nextDir={x:0,y:1}; }
+      else if(dy<0 && dir.y!==1){ nextDir={x:0,y:-1}; }
+    }
+  }
+
+  function touchStart(e){
+    e.preventDefault();
+    if(!alive){ reset(); return; }
+    var t = e.touches[0];
+    touchActive = true; tx = t.clientX; ty = t.clientY;
+    // Начальное направление относительно головы
+    var hx = snake[0].x*cell+cell/2, hy = snake[0].y*cell+cell/2;
+    if(Math.abs(t.clientX-hx) > 6 || Math.abs(t.clientY-hy) > 6){
+      setDirByDelta(t.clientX-hx, t.clientY-hy);
+    }
+  }
+  function touchMove(e){
+    e.preventDefault();
+    if(!alive) return;
+    var t = e.touches[0];
+    var dx = t.clientX - tx, dy = t.clientY - ty;
+    tx = t.clientX; ty = t.clientY;
+    setDirByDelta(dx,dy);
+  }
+  function touchEnd(e){ e.preventDefault(); touchActive=false; }
+
+  // Мышь для теста на компьютере
+  cv.addEventListener('mousedown', function(e){
+    if(!alive){ reset(); return; }
+    touchActive = true; tx = e.clientX; ty = e.clientY;
+  });
+  cv.addEventListener('mousemove', function(e){
+    if(!touchActive) return;
+    var dx = e.clientX - tx, dy = e.clientY - ty;
+    tx = e.clientX; ty = e.clientY;
+    setDirByDelta(dx,dy);
+  });
+  window.addEventListener('mouseup', function(){ touchActive=false; });
+
+  cv.addEventListener('touchstart', touchStart, {passive:false});
+  cv.addEventListener('touchmove', touchMove, {passive:false});
+  cv.addEventListener('touchend', touchEnd, {passive:false});
+  cv.addEventListener('touchcancel', touchEnd, {passive:false});
+
+  window.addEventListener('resize', function(){ resize(); });
+  window.addEventListener('orientationchange', function(){ setTimeout(resize, 200); });
+
+  // --- Игровой цикл ---
+  function loop(){
+    var now = Date.now();
+    var dt = now - lastT; lastT = now;
+    if(alive){
+      acc += dt;
+      while(acc >= stepMs){
+        acc -= stepMs;
+        step();
+        if(!alive) break;
+      }
+    }
+    draw();
+    requestAnimationFrame(loop);
+  }
+
+  reset();
+  loop();
+})();
+</script>
+</body>
+</html>
